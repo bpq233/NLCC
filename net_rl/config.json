@@ -1,0 +1,12 @@
+{
+  "timeout_sec": 10,
+  "num_mahimahi": 100,
+  "repeat_idx": 1,
+  "setting_idx": 1,
+  "run_id": 1,
+  "cca_label": "bbr",
+  "cca_sysctl_name": "bbr",
+  "cca_round_idx": 5,
+  "requests_per_mahimahi": 50,
+  "loss_max": 0
+}

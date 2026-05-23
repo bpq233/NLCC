@@ -1,0 +1,1 @@
+cmd_/home/bpq/src/kernel_mode/Module.symvers := sed 's/\.ko$$/\.o/' /home/bpq/src/kernel_mode/modules.order | scripts/mod/modpost -m -a  -o /home/bpq/src/kernel_mode/Module.symvers -e -i Module.symvers   -T -

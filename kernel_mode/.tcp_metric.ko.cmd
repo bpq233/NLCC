@@ -1,0 +1,1 @@
+cmd_/home/bpq/src/kernel_mode/tcp_metric.ko := ld -r -m elf_x86_64 -z noexecstack --build-id=sha1  -T scripts/module.lds -o /home/bpq/src/kernel_mode/tcp_metric.ko /home/bpq/src/kernel_mode/tcp_metric.o /home/bpq/src/kernel_mode/tcp_metric.mod.o;  true

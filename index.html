@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>基于AI的拥塞控制算法参数调优</title>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* 旋转中的绿色小圆环 */
+    .spinner{
+      width:16px;height:16px;border-radius:50%;
+      border:2px solid rgba(255,255,255,.12);
+      border-top-color:#fff;
+      animation:spin 1s linear infinite;
+    }
+    .spinner-green{
+      border-color: rgba(34,197,94,.25);
+      border-top-color: var(--success);
+    }
+    @keyframes spin{ to{ transform: rotate(360deg); } }
+    :root { --bg:#0b1220; --card:#111a2b; --muted:#8aa0c2; --text:#e6eefc; --accent:#4f8cff;
+            --success:#22c55e; --warning:#f59e0b; --ring: rgba(79,140,255,.35);
+            --shadow: 0 10px 30px rgba(3,10,33,.35); --radius: 18px; }
+    *{box-sizing:border-box} html,body{height:100%}
+    body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;
+         background: radial-gradient(1200px 800px at 80% -10%, rgba(79,140,255,.12), transparent),
+                     radial-gradient(1000px 700px at -10% 110%, rgba(34,197,94,.10), transparent), var(--bg);
+         color:var(--text);-webkit-font-smoothing:antialiased;}
+    .container{max-width:1200px;margin:40px auto;padding:0 20px;}
+    .header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px;}
+    .title{font-size:28px;font-weight:700}.subtitle{color:var(--muted);font-size:14px}
+    .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:10px;}
+    @media (max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}}
+    @media (max-width:560px){.grid{grid-template-columns:1fr}}
+    .card{background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.02));
+          border:1px solid rgba(255,255,255,.06);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);}
+    .label{color:var(--muted);font-size:13px}.value{font-size:34px;font-weight:700;margin-top:6px}
+    .panel{margin-top:18px;background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.02));
+           border:1px solid rgba(255,255,255,.06);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);
+           display:flex;flex-wrap:wrap;align-items:center;gap:12px;}
+    .select,.btn,.input{height:40px;border-radius:12px;border:1px solid rgba(255,255,255,.08);
+                        background:#0e1525;color:var(--text);padding:0 12px;font-size:14px;}
+    .btn{cursor:pointer;display:inline-flex;align-items:center;font-weight:600}
+    .btn-primary{border-color:rgba(79,140,255,.5)} .btn-success{border-color:rgba(34,197,94,.45)}
+    .btn-warning{border-color:rgba(245,158,11,.45)} .btn:disabled{opacity:.6;cursor:not-allowed}
+    .spacer{flex:1}
+    .check-chip{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;
+                border:1px solid rgba(255,255,255,.10);background:#0e1525;}
+    .trendbar{margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
+    .chip{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:#0e1525;}
+    .chip label{font-size:12px;color:var(--muted)}
+    .mini-select{height:34px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#0e1525;color:var(--text);padding:0 10px;font-size:12px;}
+    .trend-grid{margin-top:12px;display:grid;grid-template-columns:repeat(2,1fr);gap:12px;}
+    @media (max-width:900px){.trend-grid{grid-template-columns:1fr}}
+    .trend-card{background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:10px 12px 14px;box-shadow:var(--shadow);}
+    .trend-title{font-size:13px;color:var(--muted);margin-bottom:6px}
+    .chart{width:100%;height:220px;display:block}
+    .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;background:#0e1525;color:#e6eefc;border:1px solid rgba(255,255,255,.12);
+           padding:10px 14px;border-radius:10px;box-shadow:var(--shadow);opacity:0;transition:opacity .2s, transform .2s;}
+    .toast.show{opacity:1;transform:translateX(-50%) translateY(-2px)}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="title">基于AI的内核拥塞控制算法参数调优面板</div>
+        <!-- <div class="subtitle">ABCD 可手动修改；EFG 为只读指标；历史每秒刷新</div> -->
+      </div>
+      <button id="refreshBtn" class="btn btn-primary">● 刷新</button>
+    </div>
+
+    <!-- A-D 参数卡片 -->
+    <div class="grid" id="cards"></div>
+
+    <!-- 操作条 -->
+    <div class="panel">
+      <button id="saveBtn" class="btn btn-success" disabled>保存更改</button>
+      <button id="resetBtn" class="btn btn-warning">恢复默认</button>
+      <div class="spacer"></div>
+      <div style="color:#8aa0c2;font-size:12px">最近一次操作耗时：<b id="latency">—</b></div>
+    </div>
+
+    <!-- 多选优化 (A-D) -->
+    <div class="panel">
+      <span style="color:var(--muted);font-size:13px">选择要优化的参数：</span>
+      <label class="check-chip"><input type="checkbox" value="A" class="opt-some"> Init_Cwnd</label>
+      <label class="check-chip"><input type="checkbox" value="B" class="opt-some"> High_Gain</label>
+      <label class="check-chip"><input type="checkbox" value="C" class="opt-some"> Pacing_Gain</label>
+      <label class="check-chip"><input type="checkbox" value="D" class="opt-some"> Cwnd_Gain</label>
+
+      <button id="optSomeBtn" class="btn btn-primary">优化所选参数</button>
+      <span style="width:6px"></span>
+      <button id="optAllBtn" class="btn btn-primary">一键优化全部</button>
+
+      <!-- 新增：优化中旋转指示 -->
+      <span id="optSpinner" class="spinner spinner-green" style="display:none;margin-left:10px" title="优化进行中"></span>
+
+      <!-- 新增：终止优化 -->
+      <span class="spacer"></span>
+      <button id="stopOptBtn" class="btn btn-warning" style="display:none">终止优化</button>
+    </div>
+
+    <!-- 参数趋势折叠 -->
+    <div class="panel">
+      <button id="toggleTrendsBtn" class="btn btn-primary">▼ 参数变化趋势图</button>
+    </div>
+    <div id="trendSection" style="display:none">
+      <div class="panel trendbar">
+        <div class="chip"><label>Init_Cwnd</label><select id="limit-A" class="mini-select"><option>10</option><option selected>50</option><option>200</option><option value="-1">全部</option></select></div>
+        <div class="chip"><label>High_Gain</label><select id="limit-B" class="mini-select"><option>10</option><option selected>50</option><option>200</option><option value="-1">全部</option></select></div>
+        <div class="chip"><label>Pacing_Gain</label><select id="limit-C" class="mini-select"><option>10</option><option selected>50</option><option>200</option><option value="-1">全部</option></select></div>
+        <div class="chip"><label>Cwnd_Gain</label><select id="limit-D" class="mini-select"><option>10</option><option selected>50</option><option>200</option><option value="-1">全部</option></select></div>
+      </div>
+      <div class="trend-grid">
+        <div class="trend-card"><div class="trend-title">Init_Cwnd</div><canvas id="trend-A" class="chart"></canvas></div>
+        <div class="trend-card"><div class="trend-title">High_Gain</div><canvas id="trend-B" class="chart"></canvas></div>
+        <div class="trend-card"><div class="trend-title">Pacing_Gain</div><canvas id="trend-C" class="chart"></canvas></div>
+        <div class="trend-card"><div class="trend-title">Cwnd_Gain</div><canvas id="trend-D" class="chart"></canvas></div>
+      </div>
+    </div>
+
+    <!-- 性能指标趋势折叠 -->
+    <div class="panel">
+      <button id="togglePerfBtn" class="btn btn-primary">▼ 性能指标变化趋势图</button>
+    </div>
+    <div id="perfSection" style="display:none">
+      <div class="panel trendbar">
+        <div class="chip"><label>吞吐量</label><select id="limit-E" class="mini-select"><option>10</option><option selected>50</option><option>200</option><option value="-1">全部</option></select></div>
+        <div class="chip"><label>延迟</label><select id="limit-F" class="mini-select"><option>10</option><option selected>50</option><option>200</option><option value="-1">全部</option></select></div>
+        <div class="chip"><label>重传率</label><select id="limit-G" class="mini-select"><option>10</option><option selected>50</option><option>200</option><option value="-1">全部</option></select></div>
+      </div>
+      <div class="trend-grid">
+        <div class="trend-card"><div class="trend-title">吞吐量（throughput）</div><canvas id="trend-E" class="chart"></canvas></div>
+        <div class="trend-card"><div class="trend-title">延迟（avg_delay）</div><canvas id="trend-F" class="chart"></canvas></div>
+        <div class="trend-card"><div class="trend-title">重传率（retrans）</div><canvas id="trend-G" class="chart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const API_BASE = "http://10.102.34.150:8000/api";
+    const cardsEl = document.getElementById('cards');
+    const latencyEl = document.getElementById('latency');
+    const toastEl = document.getElementById('toast');
+    const saveBtn = document.getElementById('saveBtn');
+    const toggleBtn = document.getElementById('toggleTrendsBtn');
+    const togglePerfBtn = document.getElementById('togglePerfBtn');
+    const trendSection = document.getElementById('trendSection');
+    const perfSection = document.getElementById('perfSection');
+
+    const optSpinner = document.getElementById('optSpinner');
+    const stopOptBtn = document.getElementById('stopOptBtn');
+
+    let isOptimizing = false;
+    let optMonTimer = null;
+
+    const POLL_MS = 1000;
+    let trendsVisible=false, perfVisible=false;
+    let trendTimer=null, perfTimer=null, paramTimer=null;
+    const inFlight={trend:false, perf:false, params:false};
+    const state={params:{A:0,B:0,C:0,D:0,E:0,F:0,G:0}, dirty:{}};
+    const pname={'A':"Init_Cwnd", 'B':"High_Gain", 'C':"Pacing_Gain", 'D':"Cwnd_Gain"};
+
+    function showToast(msg){ toastEl.textContent=msg; toastEl.classList.add('show'); setTimeout(()=>toastEl.classList.remove('show'),1600); }
+    function fmt1(n){ return Number.isFinite(n)?Number(n).toFixed(2):String(n); }
+
+    // 渲染 A-D 卡片
+    function renderABCD(){
+      cardsEl.innerHTML='';
+      ['A','B','C','D'].forEach(k=>{
+        const v=state.params[k];
+        const card=document.createElement('div');
+        card.className='card';
+        card.innerHTML=`<div class="label">${pname[k]}</div>
+                        <div class="value" id="val-${k}">${fmt1(v)}</div>
+                        <div style="margin-top:8px">
+                          <input id="in-${k}" class="input" type="number" step="0.1" value="${fmt1(v)}">
+                        </div>`;
+        cardsEl.appendChild(card);
+        card.querySelector(`#in-${k}`).addEventListener('input', e=>{
+          const val=e.target.value.trim();
+          if(val===''||isNaN(Number(val))) delete state.dirty[k]; else state.dirty[k]=Number(val);
+          saveBtn.disabled=Object.keys(state.dirty).length===0;
+        });
+      });
+    }
+
+    async function req(url,opt){
+      const t0=performance.now();
+      const r=await fetch(url,Object.assign({headers:{'Content-Type':'application/json'}},opt));
+      if(!r.ok){
+        let msg = `HTTP ${r.status}`;
+        try { const d = await r.json(); if (d?.detail) msg += ` - ${d.detail}`; } catch(e){}
+        throw new Error(msg);
+      }
+      const d=await r.json();
+      latencyEl.textContent=(performance.now()-t0).toFixed(0)+' ms';
+      return d;
+    }
+    const Backend={
+      getParams:()=>req(`${API_BASE}/params`),
+      putParams:(p)=>req(`${API_BASE}/params`,{method:'PUT',body:JSON.stringify({...p,source:'manual'})}),
+      optimizeSome:(ps)=>req(`${API_BASE}/optimize-some`,{method:'POST',body:JSON.stringify({params:ps,strategy:'default'})}),
+      optimizeAll:()=>req(`${API_BASE}/optimize-all`,{method:'POST'}),
+      reset:()=>req(`${API_BASE}/reset`,{method:'POST'}),
+      history:(p,l)=>req(`${API_BASE}/history?param=${p}${l&&l>0?`&limit=${l}`:''}`),
+      optStatus: ()=>req(`${API_BASE}/optimize-status`),
+      optStop:   ()=>req(`${API_BASE}/optimize-stop`,{method:'POST'})
+    };
+
+    // ===== 参数（A-D）每秒自动刷新，不覆盖正在编辑的项 =====
+    function updateOptimizeUI(running){
+      isOptimizing = !!running;
+
+      // 旋转指示 & 停止按钮显示/隐藏
+      optSpinner.style.display = running ? 'inline-block' : 'none';
+      stopOptBtn.style.display = running ? 'inline-flex' : 'none';
+
+      // 避免重复触发：优化中时禁用触发优化的按钮
+      document.getElementById('optAllBtn').disabled = running;
+      document.getElementById('optSomeBtn').disabled = running;
+    }
+
+    function startOptimizeMonitor(){
+      stopOptimizeMonitor();
+      const tick = async ()=>{
+        if(document.hidden){ schedule(); return; }
+        try{
+          const s = await Backend.optStatus();
+          updateOptimizeUI(!!s.running);
+        }catch(e){
+          // 若后端暂不可达，不强行改变 UI
+          console.warn('opt status poll failed:', e?.message || e);
+        }finally{
+          schedule();
+        }
+      };
+      const schedule = ()=>{ optMonTimer = setTimeout(tick, POLL_MS); };
+      schedule();
+    }
+    function stopOptimizeMonitor(){
+      if(optMonTimer){ clearTimeout(optMonTimer); optMonTimer = null; }
+    }
+
+    function startParamsPolling(){
+      stopParamsPolling();
+      const tick = async () => {
+        if(document.hidden){ schedule(); return; }
+        if(inFlight.params){ schedule(); return; }
+        inFlight.params = true;
+        try {
+          const latest = await Backend.getParams();
+          // 更新 state（正在编辑的项跳过）
+          ['A','B','C','D','E','F','G'].forEach(k=>{
+            if(!(k in state.dirty)) state.params[k] = latest[k];
+          });
+          // 只更新未编辑项的显示
+          ['A','B','C','D'].forEach(k=>{
+            if(!(k in state.dirty)){
+              const v = state.params[k];
+              const valEl = document.getElementById(`val-${k}`);
+              const inpEl = document.getElementById(`in-${k}`);
+              if(valEl) valEl.textContent = fmt1(v);
+              if(inpEl)  inpEl.value       = fmt1(v);
+            }
+          });
+        } catch (e) {
+          console.error('params poll error', e);
+        } finally {
+          inFlight.params = false; schedule();
+        }
+      };
+      const schedule = () => { paramTimer = setTimeout(tick, POLL_MS); };
+      schedule();
+    }
+    function stopParamsPolling(){ if(paramTimer){clearTimeout(paramTimer);paramTimer=null;} inFlight.params=false; }
+
+    // ===== 趋势（A-D）每秒刷新 =====
+    function startTrendPolling(){
+      stopTrendPolling();
+      const tick=async()=>{
+        if(document.hidden || !trendsVisible) { schedule(); return; }
+        if(inFlight.trend){ schedule(); return; }
+        inFlight.trend=true;
+        try{ await Promise.all(['A','B','C','D'].map(loadHist)); }
+        catch(e){ console.error('trend poll error', e); }
+        finally{ inFlight.trend=false; schedule(); }
+      };
+      const schedule=()=>{ trendTimer=setTimeout(tick,POLL_MS); };
+      schedule();
+    }
+    function stopTrendPolling(){ if(trendTimer){clearTimeout(trendTimer);trendTimer=null;} inFlight.trend=false; }
+
+    // ===== 趋势（E/F/G）每秒刷新 =====
+    function startPerfPolling(){
+      stopPerfPolling();
+      const tick=async()=>{
+        if(document.hidden || !perfVisible) { schedule(); return; }
+        if(inFlight.perf){ schedule(); return; }
+        inFlight.perf=true;
+        try{ await Promise.all(['E','F','G'].map(loadHist)); }
+        catch(e){ console.error('perf poll error', e); }
+        finally{ inFlight.perf=false; schedule(); }
+      };
+      const schedule=()=>{ perfTimer=setTimeout(tick,POLL_MS); };
+      schedule();
+    }
+    function stopPerfPolling(){ if(perfTimer){clearTimeout(perfTimer);perfTimer=null;} inFlight.perf=false; }
+
+    document.addEventListener('visibilitychange', ()=>{
+      if(document.hidden){
+        stopParamsPolling(); stopTrendPolling(); stopPerfPolling();
+      }else{
+        startParamsPolling();
+        if(trendsVisible) startTrendPolling();
+        if(perfVisible) startPerfPolling();
+      }
+    });
+
+    saveBtn.addEventListener('click', async ()=>{
+      try{
+        state.params=await Backend.putParams(state.dirty);
+        state.dirty={}; saveBtn.disabled=true; renderABCD();
+        showToast('已保存');
+      }catch(e){ showToast(`保存失败：${e.message}`); }
+    });
+    document.getElementById('resetBtn').addEventListener('click', async ()=>{
+      try{
+        state.params=await Backend.reset(); renderABCD();
+        showToast('已恢复默认');
+      }catch(e){ showToast(`恢复失败：${e.message}`); }
+    });
+    document.getElementById('optSomeBtn')?.addEventListener('click', async ()=>{
+      const sel=Array.from(document.querySelectorAll('.opt-some')).filter(el=>el.checked).map(el=>el.value);
+      if(!sel.length){showToast('请选择参数');return;}
+      try{
+        state.params=await Backend.optimizeSome(sel); renderABCD();
+        showToast('正在优化参数');
+      }catch(e){ showToast(`优化失败：${e.message}`); }
+    });
+    document.getElementById('optAllBtn')?.addEventListener('click', async ()=>{
+        try{
+          updateOptimizeUI(true); // 乐观：点了就先显示“优化中”
+          state.params = await Backend.optimizeAll();
+          renderABCD();
+          showToast('正在优化参数');
+          // 再拉一次真实状态（若后端判断为已在运行，状态会保持 running）
+          try { const s = await Backend.optStatus(); updateOptimizeUI(!!s.running); } catch(e){}
+        }catch(e){
+          updateOptimizeUI(false);
+          showToast(`优化失败：${e.message}`);
+        }
+    });
+    stopOptBtn.addEventListener('click', async ()=>{
+      try{
+        const r = await Backend.optStop();
+        if(r.stopped){
+          updateOptimizeUI(false);
+          showToast('已终止优化');
+        }else{
+          showToast(`终止失败：${r.detail || '未知原因'}`);
+        }
+      }catch(e){
+        showToast(`终止失败：${e.message}`);
+      }
+    });
+    document.addEventListener('visibilitychange', ()=>{
+      if(document.hidden){
+        stopParamsPolling(); stopTrendPolling(); stopPerfPolling(); stopOptimizeMonitor();
+      }else{
+        startParamsPolling();
+        if(trendsVisible) startTrendPolling();
+        if(perfVisible)   startPerfPolling();
+        startOptimizeMonitor();       // 新增：恢复监控
+      }
+    });
+    document.getElementById('refreshBtn').addEventListener('click', loadParams);
+
+    ['A','B','C','D','E','F','G'].forEach(p=>{
+      document.getElementById(`limit-${p}`)?.addEventListener('change', async ()=>{ await loadHist(p); });
+    });
+
+    toggleBtn.addEventListener('click', async ()=>{
+      trendsVisible=!trendsVisible;
+      if(trendsVisible){
+        trendSection.style.display='block'; toggleBtn.textContent='▲ 参数变化趋势图';
+        await Promise.all(['A','B','C','D'].map(loadHist)); startTrendPolling();
+      }else{
+        trendSection.style.display='none'; toggleBtn.textContent='▼ 参数变化趋势图'; stopTrendPolling();
+      }
+    });
+    togglePerfBtn.addEventListener('click', async ()=>{
+      perfVisible=!perfVisible;
+      if(perfVisible){
+        perfSection.style.display='block'; togglePerfBtn.textContent='▲ 性能指标变化趋势图';
+        await Promise.all(['E','F','G'].map(loadHist)); startPerfPolling();
+      }else{
+        perfSection.style.display='none'; togglePerfBtn.textContent='▼ 性能指标变化趋势图'; stopPerfPolling();
+      }
+    });
+
+    async function loadParams(){
+      try{
+        state.params=await Backend.getParams();
+        renderABCD();
+      }catch(e){ showToast(`获取参数失败：${e.message}`); }
+    }
+
+    function drawLineWithAxes(canvas,points){
+      const dpr=window.devicePixelRatio||1;
+      const w=canvas.clientWidth,h=canvas.clientHeight;
+      canvas.width=Math.floor(w*dpr);canvas.height=Math.floor(h*dpr);
+      const ctx=canvas.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle='#0e1525'; ctx.fillRect(0,0,w,h);
+
+      const left=42,right=10,top=10,bottom=26;
+      const ys=points.map(p=>p.v);
+      const minY=ys.length?Math.min(...ys)* 0.9:0;
+      // const minY=0;
+      const maxY=ys.length?Math.max(...ys)*1.1:1;
+      const yMin=Math.floor(minY*10)/10, yMax=Math.ceil(maxY*10)/10;
+      const xCount=points.length;
+
+      const X=i=>left+(xCount<=1?0:(i*(w-left-right)/(xCount-1)));
+      const Y=v=>top+((yMax===yMin?0:(yMax-v)/(yMax-yMin))*(h-top-bottom));
+
+      // grid
+      ctx.strokeStyle='rgba(255,255,255,.12)'; ctx.beginPath();
+      const yTicks=4;
+      for(let i=0;i<=yTicks;i++){const yy=top+(i*(h-top-bottom)/yTicks);ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);}ctx.stroke();
+      ctx.beginPath();
+      const xTicks=Math.min(6,Math.max(2,xCount-1));
+      for(let i=0;i<=xTicks;i++){const xx=left+(i*(w-left-right)/xTicks);ctx.moveTo(xx,top);ctx.lineTo(xx,h-bottom);}ctx.stroke();
+
+      // axes
+      ctx.strokeStyle='rgba(255,255,255,.35)'; ctx.beginPath();
+      ctx.moveTo(left,top); ctx.lineTo(left,h-bottom); ctx.lineTo(w-right,h-bottom); ctx.stroke();
+
+      // y labels
+      ctx.fillStyle = '#bcd1ff';
+      ctx.font = '12px Inter';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'alphabetic'; // 用 alphabetic 配合 ascent/descent 更好控边
+
+      const safeY = (yy, text) => {
+        const m = ctx.measureText(text);
+        // 兼容：若浏览器不支持 actualBoundingBox，按字体大小估计
+        const ascent  = m.actualBoundingBoxAscent ?? 9;   // 约等于 12px 字体的上沿
+        const descent = m.actualBoundingBoxDescent ?? 3;  // 约等于 12px 字体的下沿
+        const topLimit    = top + ascent;                 // 上边不超出
+        const bottomLimit = (h - bottom) - descent;       // 下边不超出
+        return Math.min(Math.max(yy, topLimit), bottomLimit);
+      };
+
+      for (let i = 0; i <= yTicks; i++) {
+        const v  = yMax - (i * (yMax - yMin) / yTicks);
+        const yy = top + (i * (h - top - bottom) / yTicks);
+        const text = v.toFixed(2);
+
+        // 右对齐在绘图区左边 10px 处；若担心左越界，可加一层 clamp
+        const xPos = Math.max(left - 5, 2);
+        ctx.fillText(text, xPos, safeY(yy, text));
+      }
+
+      // x labels
+      ctx.textBaseline = 'top';
+      const labelAt = idx => {
+        if (!points[idx]) return '';
+        const d = new Date(points[idx].t || Date.now());
+        return points[idx].t
+          ? `${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}`
+          : String(idx + 1);
+      };
+
+      // 只画左/中/右三处
+      const xi = [0, Math.floor((xCount - 1) / 2), xCount - 1].filter(i => i >= 0);
+      xi.forEach(i => {
+        const x = X(i);
+        // 左端对齐到绘图区内侧
+        if (i === 0) {
+          ctx.textAlign = 'left';
+          ctx.fillText(labelAt(i), Math.max(x, left), h - bottom + 10);
+        // 右端向内对齐，避免越界
+        } else if (i === xCount - 1) {
+          ctx.textAlign = 'right';
+          ctx.fillText(labelAt(i), Math.min(x, w - right), h - bottom + 10);
+        // 中间点居中
+        } else {
+          ctx.textAlign = 'center';
+          ctx.fillText(labelAt(i), x, h - bottom + 10);
+        }
+      });
+
+      if(points.length){
+        ctx.beginPath();
+        for(let i=0;i<points.length;i++){const x=X(i),y=Y(points[i].v); if(i===0)ctx.moveTo(x,y); else ctx.lineTo(x,y);}
+        ctx.lineWidth=2; ctx.strokeStyle='#9ec1ff'; ctx.stroke();
+      }else{
+        ctx.fillStyle='#6b7a99'; ctx.fillText('无数据', left+6, h-bottom-12);
+      }
+    }
+
+    async function loadHist(param){
+      const sel=document.getElementById(`limit-${param}`);
+      const limit=parseInt(sel?.value||50,10);
+      const data=await Backend.history(param, limit>0?limit:undefined);
+      const points=data.map(d=>({t:new Date(d.ts), v:d.v}));
+      const canvas=document.getElementById(`trend-${param}`);
+      if(canvas) drawLineWithAxes(canvas, points);
+    }
+
+    // ===== 初始化（避免顶层 await）=====
+    (function init(){
+      // 先渲染占位，保证界面不空
+      renderABCD();
+
+      // 异步加载一次参数并启动轮询
+      (async () => {
+        try { await loadParams(); } catch (e) { console.error('initial loadParams failed:', e); }
+        startParamsPolling(); // A-D 当前值每秒刷新
+      })();
+
+      window.addEventListener('beforeunload', () => {
+        stopParamsPolling(); stopTrendPolling(); stopPerfPolling();
+      });
+
+      // 手动“刷新”按钮
+      document.getElementById('refreshBtn').addEventListener('click', loadParams);
+      startOptimizeMonitor();
+    })();
+    
+  </script>
+</body>
+</html>
